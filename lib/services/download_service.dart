@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -89,11 +90,44 @@ class DownloadService {
       var received = 0;
       onProgress(0, total);
 
-      await for (final chunk in body.stream) {
-        sink.add(chunk);
-        received += chunk.length;
-        onProgress(received, total);
+      // Baca stream secara manual agar pembatalan langsung bekerja, tanpa
+      // bergantung pada apakah adapter Dio berhasil meng-abort koneksi.
+      final finished = Completer<void>();
+      Object? streamError;
+      StackTrace? streamStack;
+      late final StreamSubscription<Uint8List> subscription;
+      subscription = body.stream.listen(
+        (chunk) {
+          if (token.isCancelled) return;
+          sink!.add(chunk);
+          received += chunk.length;
+          onProgress(received, total);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          streamError = error;
+          streamStack = stackTrace;
+          if (!finished.isCompleted) finished.complete();
+        },
+        onDone: () {
+          if (!finished.isCompleted) finished.complete();
+        },
+        cancelOnError: true,
+      );
+
+      unawaited(token.whenCancel.then((_) async {
+        await subscription.cancel();
+        if (!finished.isCompleted) finished.complete();
+      }));
+
+      await finished.future;
+      if (token.isCancelled) throw const DownloadCancelled();
+      if (streamError != null) {
+        Error.throwWithStackTrace(
+          streamError!,
+          streamStack ?? StackTrace.current,
+        );
       }
+
       await sink.flush();
       await sink.close();
       sink = null;
