@@ -70,6 +70,9 @@ void main() {
 
     server.listen((request) async {
       try {
+        // Tanpa ini Dart menahan output di buffer (default 16 KB) sampai
+        // respons ditutup, sehingga chunk pertama tidak benar-benar dikirim.
+        request.response.bufferOutput = false;
         final path = request.uri.path;
         if (path != '/api/download') {
           request.response.statusCode = 404;

@@ -115,8 +115,12 @@ class DownloadService {
       );
 
       unawaited(token.whenCancel.then((_) async {
-        await subscription.cancel();
         if (!finished.isCompleted) finished.complete();
+        try {
+          await subscription.cancel();
+        } catch (_) {
+          // abaikan error saat membatalkan langganan stream
+        }
       }));
 
       await finished.future;
